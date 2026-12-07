@@ -1,0 +1,45 @@
+name: Validate Bedrock Add-on
+on:
+  push:
+    paths:
+      - "**.mcaddon"
+      - ".github/workflows/validate.yml"
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate archive structure and JSON
+        run: |
+          python - <<'PY'
+          import json, zipfile, io, sys
+          from pathlib import PurePosixPath
+
+          archive = "Flame_Katana_Cosmetic.mcaddon"
+          required_packs = {"Flame_Katana_BP.mcpack", "Flame_Katana_RP.mcpack"}
+          with zipfile.ZipFile(archive) as addon:
+              names = set(addon.namelist())
+              missing = required_packs - names
+              if missing:
+                  raise SystemExit(f"Missing pack(s): {sorted(missing)}")
+              for pack_name in sorted(required_packs):
+                  with zipfile.ZipFile(io.BytesIO(addon.read(pack_name))) as pack:
+                      files = set(pack.namelist())
+                      if "manifest.json" not in files:
+                          raise SystemExit(f"{pack_name}: manifest.json missing")
+                      for path in files:
+                          if path.endswith(".json"):
+                              try:
+                                  json.loads(pack.read(path))
+                              except Exception as exc:
+                                  raise SystemExit(f"{pack_name}:{path}: invalid JSON: {exc}")
+                      manifest = json.loads(pack.read("manifest.json"))
+                      if not manifest.get("header", {}).get("uuid"):
+                          raise SystemExit(f"{pack_name}: header UUID missing")
+                      if not manifest.get("modules"):
+                          raise SystemExit(f"{pack_name}: modules missing")
+                      print(f"PASS: {pack_name} structure and JSON")
+          print("PASS: add-on archive structure")
+          PY
